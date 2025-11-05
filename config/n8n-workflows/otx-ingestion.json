@@ -1,0 +1,176 @@
+{
+  "name": "AlienVault OTX - Threat Feed Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "name": "Schedule Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://otx.alienvault.com/api/v1/pulses/subscribed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-OTX-API-KEY",
+              "value": "={{ $env.OTX_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Fetch OTX Pulses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const pulses = items[0].json.results || [];\nconst indicators = [];\n\nfor (const pulse of pulses) {\n  for (const indicator of pulse.indicators || []) {\n    indicators.push({\n      id: `indicator--${indicator.id || Date.now()}`,\n      type: indicator.type,\n      value: indicator.indicator,\n      confidence: 70,\n      threat_level: pulse.threat_level || 'medium',\n      first_seen: new Date().toISOString(),\n      last_seen: new Date().toISOString(),\n      valid_from: new Date().toISOString(),\n      tags: pulse.tags || [],\n      source: 'AlienVault OTX',\n      description: pulse.description,\n      labels: [`pulse:${pulse.name}`]\n    });\n  }\n}\n\nreturn indicators.map(indicator => ({ json: indicator }));"
+      },
+      "name": "Process Indicators",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://backend-api:8000/graphql",
+        "options": {},
+        "bodyParametersJson": "={\n  \"query\": \"mutation CreateIndicator($type: String!, $value: String!, $confidence: Int!, $threatLevel: String!, $tags: [String!]!) { createIndicator(type: $type, value: $value, confidence: $confidence, threatLevel: $threatLevel, tags: $tags) { id value } }\",\n  \"variables\": {\n    \"type\": \"{{ $json.type }}\",\n    \"value\": \"{{ $json.value }}\",\n    \"confidence\": {{ $json.confidence }},\n    \"threatLevel\": \"{{ $json.threat_level }}\",\n    \"tags\": {{ $json.tags }}\n  }\n}"
+      },
+      "name": "Save to ThreatIntel Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.confidence }}",
+              "operation": "larger",
+              "value2": 60
+            }
+          ]
+        }
+      },
+      "name": "Filter High Confidence",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const total = items.length;\nconst success = items.filter(item => !item.json.error).length;\nconst failed = total - success;\n\nreturn [{\n  json: {\n    timestamp: new Date().toISOString(),\n    total_indicators: total,\n    successful: success,\n    failed: failed,\n    source: 'AlienVault OTX',\n    message: `Processed ${total} indicators: ${success} saved, ${failed} failed`\n  }\n}];"
+      },
+      "name": "Generate Report",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "channel": "threat-intelligence",
+        "text": "=🔔 OTX Ingestion Report\\n\\n⏰ Time: {{ $json.timestamp }}\\n📊 Total Indicators: {{ $json.total_indicators }}\\n✅ Successful: {{ $json.successful }}\\n❌ Failed: {{ $json.failed }}\\n\\n{{ $json.message }}",
+        "otherOptions": {}
+      },
+      "name": "Send Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [1250, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "1",
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Fetch OTX Pulses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch OTX Pulses": {
+      "main": [
+        [
+          {
+            "node": "Process Indicators",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Indicators": {
+      "main": [
+        [
+          {
+            "node": "Filter High Confidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High Confidence": {
+      "main": [
+        [
+          {
+            "node": "Save to ThreatIntel Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to ThreatIntel Hub": {
+      "main": [
+        [
+          {
+            "node": "Generate Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "id": "otx-ingestion-workflow"
+}

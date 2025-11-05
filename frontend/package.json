@@ -1,0 +1,57 @@
+{
+  "name": "threatintel-hub-frontend",
+  "version": "1.0.0",
+  "description": "ThreatIntel Hub - Threat Intelligence Visualization Dashboard",
+  "private": true,
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.21.0",
+    "d3": "^7.8.5",
+    "d3-force": "^3.0.0",
+    "d3-scale": "^4.0.2",
+    "d3-shape": "^3.2.0",
+    "d3-selection": "^3.0.0",
+    "d3-zoom": "^3.0.0",
+    "axios": "^1.6.2",
+    "graphql": "^16.8.1",
+    "graphql-request": "^6.1.0",
+    "@apollo/client": "^3.8.8",
+    "recharts": "^2.10.3",
+    "antd": "^5.12.2",
+    "@ant-design/icons": "^5.2.6",
+    "dayjs": "^1.11.10",
+    "lodash": "^4.17.21"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.1",
+    "vite": "^5.0.8",
+    "@types/react": "^18.2.45",
+    "@types/react-dom": "^18.2.18",
+    "@types/d3": "^7.4.3",
+    "@types/lodash": "^4.14.202",
+    "typescript": "^5.3.3",
+    "eslint": "^8.56.0",
+    "eslint-plugin-react": "^7.33.2",
+    "prettier": "^3.1.1"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint src --ext .js,.jsx,.ts,.tsx",
+    "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,css,md}\""
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  }
+}

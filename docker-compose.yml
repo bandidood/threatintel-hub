@@ -1,0 +1,215 @@
+version: '3.8'
+
+services:
+  # OpenCTI Platform - Core Threat Intelligence Platform
+  opencti:
+    image: opencti/platform:5.12.0
+    container_name: threatintel-opencti
+    environment:
+      - NODE_OPTIONS=--max-old-space-size=8096
+      - APP__PORT=8080
+      - APP__BASE_URL=${OPENCTI_BASE_URL:-http://localhost:8080}
+      - APP__ADMIN__EMAIL=${OPENCTI_ADMIN_EMAIL:-admin@threatintel.local}
+      - APP__ADMIN__PASSWORD=${OPENCTI_ADMIN_PASSWORD:-ChangeMe123!}
+      - APP__ADMIN__TOKEN=${OPENCTI_ADMIN_TOKEN:-}
+      - APP__APP_LOGS__LOGS_LEVEL=info
+      - REDIS__HOSTNAME=redis
+      - REDIS__PORT=6379
+      - ELASTICSEARCH__URL=http://elasticsearch:9200
+      - MINIO__ENDPOINT=minio
+      - MINIO__PORT=9000
+      - MINIO__USE_SSL=false
+      - MINIO__ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO__SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - RABBITMQ__HOSTNAME=rabbitmq
+      - RABBITMQ__PORT=5672
+      - RABBITMQ__USERNAME=${RABBITMQ_USER:-guest}
+      - RABBITMQ__PASSWORD=${RABBITMQ_PASSWORD:-guest}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - redis
+      - elasticsearch
+      - minio
+      - rabbitmq
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # ElasticSearch - IoC Storage and Search
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: threatintel-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - cluster.name=threatintel-cluster
+      - bootstrap.memory_lock=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+      - ./config/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # Neo4j - Threat Relationship Graph Database
+  neo4j:
+    image: neo4j:5.15-community
+    container_name: threatintel-neo4j
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-threatintel123}
+      - NEO4J_dbms_memory_pagecache_size=2G
+      - NEO4J_dbms_memory_heap_initial__size=2G
+      - NEO4J_dbms_memory_heap_max__size=4G
+      - NEO4J_PLUGINS=["apoc", "graph-data-science"]
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+      - neo4j-import:/var/lib/neo4j/import
+      - ./config/neo4j/neo4j.conf:/var/lib/neo4j/conf/neo4j.conf:ro
+    ports:
+      - "7474:7474"  # HTTP
+      - "7687:7687"  # Bolt
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # Redis - Caching and Queue
+  redis:
+    image: redis:7.2-alpine
+    container_name: threatintel-redis
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # MinIO - Object Storage for OpenCTI
+  minio:
+    image: minio/minio:latest
+    container_name: threatintel-minio
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # RabbitMQ - Message Queue for OpenCTI
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: threatintel-rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # n8n - Workflow Automation
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: threatintel-n8n
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD:-admin123}
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./docker/n8n/workflows:/home/node/.n8n/workflows
+    ports:
+      - "5678:5678"
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # Backend API - Custom GraphQL API
+  backend-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: threatintel-backend
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-threatintel123}
+      - REDIS_URL=redis://redis:6379
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN:-}
+      - MITRE_ATTACK_URL=https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json
+      - OTX_API_KEY=${OTX_API_KEY:-}
+    volumes:
+      - ./backend:/app
+      - backend-logs:/app/logs
+    ports:
+      - "8000:8000"
+    depends_on:
+      - elasticsearch
+      - neo4j
+      - redis
+      - opencti
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+  # Frontend - Threat Visualization Dashboard
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: threatintel-frontend
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+      - REACT_APP_OPENCTI_URL=http://localhost:8080
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend-api
+    restart: unless-stopped
+    networks:
+      - threatintel-network
+
+volumes:
+  elasticsearch-data:
+  neo4j-data:
+  neo4j-logs:
+  neo4j-import:
+  redis-data:
+  minio-data:
+  rabbitmq-data:
+  n8n-data:
+  backend-logs:
+
+networks:
+  threatintel-network:
+    driver: bridge

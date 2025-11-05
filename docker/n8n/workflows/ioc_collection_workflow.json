@@ -1,0 +1,119 @@
+{
+  "name": "IoC Collection Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://backend-api:8000/graphql",
+        "jsonParameters": true,
+        "options": {},
+        "queryParametersJson": "{\n  \"query\": \"query { indicators(limit: 100) { id type value confidence } }\"\n}",
+        "method": "POST"
+      },
+      "name": "Fetch IoCs from API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json[\"confidence\"]}}",
+              "operation": "largerEqual",
+              "value2": 75
+            }
+          ]
+        }
+      },
+      "name": "Filter High Confidence",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://backend-api:8000/api/enrich",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{$json}}"
+      },
+      "name": "Enrich IoC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "channel": "#threat-intelligence",
+        "text": "🚨 High Confidence IoC Detected\\n*Type:* {{$json[\"type\"]}}\\n*Value:* {{$json[\"value\"]}}\\n*Confidence:* {{$json[\"confidence\"]}}%"
+      },
+      "name": "Send Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [1050, 200]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch IoCs from API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch IoCs from API": {
+      "main": [
+        [
+          {
+            "node": "Filter High Confidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High Confidence": {
+      "main": [
+        [
+          {
+            "node": "Enrich IoC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich IoC": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
